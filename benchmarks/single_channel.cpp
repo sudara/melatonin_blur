@@ -215,7 +215,7 @@ TEST_CASE ("Melatonin Blur Single Channel Fresh Mask Benchmarks")
 
             DYNAMIC_SECTION ("Image Size " << dimension << "x" << dimension << " with radius " << radius)
             {
-                // a filled shape with `radius` empty pixels around it
+                // a real shadow mask has `radius` empty pixels around the shape
                 juce::Image source (juce::Image::PixelFormat::SingleChannel, dimension, dimension, true);
                 {
                     juce::Graphics g (source);

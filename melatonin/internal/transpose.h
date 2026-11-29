@@ -133,7 +133,7 @@ namespace melatonin::blur
     }
 #endif
 
-    // dst[x * dstStride + y] = src[y * srcStride + x], so dst is h wide and w tall. No overlap.
+    // dst is h wide and w tall, and it must not overlap src
     [[maybe_unused]] static inline void transposeSingleChannel (const uint8_t* src, size_t w, size_t h, size_t srcStride, uint8_t* dst, size_t dstStride)
     {
 #if MELATONIN_BLUR_SIMD_TRANSPOSE

@@ -10,7 +10,7 @@
     #include <emmintrin.h>
 #endif
 
-// Stack blur as a double prefix sum of the edge-padded pixels: blurred = right + left - 2 * middle
+// Sum the padded pixels twice, then each blurred pixel is right + left - 2 * middle
 namespace melatonin::blur::prefixSum
 {
     struct Divisor
@@ -175,7 +175,7 @@ namespace melatonin::blur::prefixSum
             columnPass<uint32_t> (pixels, w, h, stride, radius);
     }
 
-    // Blurs with `pass` along the other axis: the transposed image is h wide and w tall, with no line padding.
+    // The transposed image is h wide and w tall, with no line padding
     template <typename Pass>
     static inline void transposedPass (juce::Image::BitmapData& data, size_t radius, Pass&& pass)
     {
@@ -192,7 +192,7 @@ namespace melatonin::blur::prefixSum
 
 namespace melatonin::blur
 {
-    // Column sums for both passes. The image is transposed for the horizontal one.
+    // Column sums are about 3 times faster than row sums, so the horizontal pass runs on a transposed image
     [[maybe_unused]] static void prefixSumSingleChannel (juce::Image& img, size_t radius)
     {
         radius = juce::jlimit ((size_t) 1, (size_t) 254, radius);
@@ -205,7 +205,6 @@ namespace melatonin::blur
             prefixSum::columnPass (data.getLinePointer (0), (size_t) data.width, (size_t) data.height, (size_t) data.lineStride, radius);
     }
 
-    // Row sums for the horizontal pass, column sums for the vertical one. No transpose.
     [[maybe_unused]] static void prefixSumRowsAndColumnsSingleChannel (juce::Image& img, size_t radius)
     {
         radius = juce::jlimit ((size_t) 1, (size_t) 254, radius);
@@ -217,7 +216,6 @@ namespace melatonin::blur
             prefixSum::columnPass (data.getLinePointer (0), (size_t) data.width, (size_t) data.height, (size_t) data.lineStride, radius);
     }
 
-    // Row sums for both passes. The image is transposed for the vertical one.
     [[maybe_unused]] static void prefixSumRowsSingleChannel (juce::Image& img, size_t radius)
     {
         radius = juce::jlimit ((size_t) 1, (size_t) 254, radius);
