@@ -462,6 +462,34 @@ TEST_CASE ("Melatonin Blur Direct2D can be disabled at runtime")
     REQUIRE (imagesAreIdenticalWithTolerance (cpuShadow, direct2DShadow, 3));
 }
 
+TEST_CASE ("Melatonin Blur Direct2D toggle moves one shadow's image between the GPU and main memory")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    const ScopedDirect2DSetting resetDirect2D;
+
+    juce::Path path;
+    path.addRoundedRectangle (0.0f, 0.0f, 60.0f, 40.0f, 4.0f);
+    melatonin::internal::RenderedSingleChannelShadow shadow ({ juce::Colours::black, 6 });
+    const auto isSoftware = [&] { return shadow.getImage().getPixelData()->createType()->getTypeID() == juce::SoftwareImageType().getTypeID(); };
+
+    melatonin::blur::setDirect2DEnabled (true);
+    shadow.render (path, 1.0f);
+    CHECK_FALSE (isSoftware());
+    CHECK_FALSE (shadow.isBlurredOnCpu());
+    auto direct2D = shadow.getImage().createCopy();
+
+    melatonin::blur::setDirect2DEnabled (false);
+    shadow.render (path, 1.0f);
+    CHECK (isSoftware());
+    CHECK (shadow.isBlurredOnCpu());
+    auto cpu = shadow.getImage().createCopy();
+    CHECK (imagesAreIdenticalWithTolerance (direct2D, cpu, 3));
+
+    melatonin::blur::setDirect2DEnabled (true);
+    shadow.render (path, 1.0f);
+    CHECK_FALSE (isSoftware());
+}
+
 TEST_CASE ("Melatonin Blur Direct2D single channel matches CPU within tolerance")
 {
     juce::ScopedJuceInitialiser_GUI juce;

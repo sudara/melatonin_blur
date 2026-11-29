@@ -594,7 +594,7 @@ TEST_CASE ("Melatonin Blur Direct2D Breakdown", "[.]")
             for (int i = 0; i < warmup + runs; ++i)
             {
                 const auto t = Clock::now();
-                melatonin::blur::cpuSingleChannel (shadow.software, (size_t) radius);
+                ippOrFloatVector (shadow.software, (size_t) radius);
                 if (i >= warmup)
                     blurTimes.push_back (microseconds (Clock::now() - t));
             }
