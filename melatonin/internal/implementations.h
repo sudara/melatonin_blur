@@ -4,6 +4,7 @@
 
 // ARGB on Windows and macOS fallback when no vImage
 #include "../implementations/gin.h"
+#include "../implementations/prefix_sum.h"
 
 // These are *compile-time* flags for implementation choices
 // There are also runtime considerations
@@ -28,8 +29,6 @@
     #if MELATONIN_BLUR_USE_DIRECT2D
         #include "../implementations/direct2d.h"
     #endif
-
-    #include "../implementations/prefix_sum.h"
 
     #if defined(PAMPLEJUCE_IPP) || defined(JUCE_IPP_AVAILABLE)
         #define MELATONIN_BLUR_IPP 1
@@ -58,18 +57,6 @@ namespace melatonin::internal
             return true;
 #elif defined(JUCE_IOS)
         if (__builtin_available (iOS 17.0, *))
-            return true;
-#endif
-        return false;
-    }
-
-    [[maybe_unused]] [[nodiscard]] static bool vImageSingleChannelAvailable()
-    {
-#if defined(JUCE_MAC)
-        if (__builtin_available (macOS 11.0, *))
-            return true;
-#elif defined(JUCE_IOS)
-        if (__builtin_available (iOS 14.0, *))
             return true;
 #endif
         return false;
@@ -122,37 +109,12 @@ namespace melatonin::internal
 // Don't use these directly, use melatonin::CachedBlur!
 namespace melatonin::blur
 {
-#if !MELATONIN_BLUR_VIMAGE
-    [[maybe_unused]] static inline void cpuSingleChannel (juce::Image& img, size_t radius)
-    {
-#if JUCE_WINDOWS
-        prefixSumSingleChannel (img, radius);
-#elif defined(MELATONIN_BLUR_IPP)
-        ippVectorSingleChannel (img, radius);
-#else
-        melatonin::blur::juceFloatVectorSingleChannel (img, radius);
-#endif
-    }
-#endif
-
     [[maybe_unused]] static inline void singleChannel (juce::Image& img, size_t radius)
     {
         if (radius < 1)
             return;
 
-#if MELATONIN_BLUR_VIMAGE
-        if (melatonin::blur::vImageBoxSingleChannel (img, radius))
-            return;
-
-        if (internal::vImageSingleChannelAvailable())
-            melatonin::blur::vImageSingleChannel (img, radius);
-        else
-            melatonin::stackBlur::ginSingleChannel (img, static_cast<unsigned int> (radius));
-#elif defined(MELATONIN_BLUR_IPP)
-        cpuSingleChannel (img, radius);
-#else
-        cpuSingleChannel (img, radius);
-#endif
+        prefixSumSingleChannel (img, radius);
     }
 
     [[maybe_unused]] static inline void argb ([[maybe_unused]] juce::Image& srcImage, juce::Image& dstImage, size_t radius)

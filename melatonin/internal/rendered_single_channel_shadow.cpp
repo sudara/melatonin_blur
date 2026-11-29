@@ -121,12 +121,12 @@ namespace melatonin::internal
             juce::Image::BitmapData renderData (dst, juce::Image::BitmapData::writeOnly);
             renderData.convertFrom (maskData);
 
-            melatonin::blur::cpuSingleChannel (dst, (size_t) radius);
+            melatonin::blur::singleChannel (dst, (size_t) radius);
             return;
         }
 
         // useDirect2D == false: prepareImagesForRender rasterized straight into dst.
-        melatonin::blur::cpuSingleChannel (dst, (size_t) radius);
+        melatonin::blur::singleChannel (dst, (size_t) radius);
        #else
         // perform the blur with the fastest algorithm available
         melatonin::blur::singleChannel (dst, (size_t) radius);

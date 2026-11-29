@@ -498,7 +498,7 @@ TEST_CASE ("Melatonin Blur Direct2D single channel matches CPU within tolerance"
 
     auto source = createDirect2DComparisonMask();
     auto cpuBlurred = source.createCopy();
-    melatonin::blur::cpuSingleChannel (cpuBlurred, 6);
+    melatonin::blur::singleChannel (cpuBlurred, 6);
 
     juce::Image direct2DBlurred (juce::Image::SingleChannel, source.getWidth(), source.getHeight(), true);
 

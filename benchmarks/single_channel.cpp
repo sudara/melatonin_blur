@@ -27,13 +27,10 @@ TEST_CASE ("Melatonin Blur Single Channel Benchmarks")
                     auto prefixSumImage = createSource (dimension);
 
                    #if MELATONIN_BLUR_USE_DIRECT2D
-                    auto cpuFallbackImage = createSource (dimension);
                     auto direct2DSrc = createSource (dimension);
                     auto direct2DDst = createSource (dimension);
                     melatonin::blur::Direct2DSingleChannelBlur direct2DBlur;
                     direct2DBlur.render (direct2DSrc, direct2DDst, (size_t) radius);
-                   #else
-                    auto melatoninImage = createSource (dimension);
                    #endif
 
                     //                    BENCHMARK ("dequeue")
@@ -103,16 +100,6 @@ TEST_CASE ("Melatonin Blur Single Channel Benchmarks")
                     };
 
                    #if MELATONIN_BLUR_USE_DIRECT2D
-                    BENCHMARK_ADVANCED ("Melatonin CPU fallback (D2D runtime OFF)") (Catch::Benchmark::Chronometer meter)
-                    {
-                        const ScopedDirect2DBenchmarkSetting mode (false);
-
-                        meter.measure ([&] {
-                            melatonin::blur::cpuSingleChannel (cpuFallbackImage, radius);
-                            return cpuFallbackImage.getWidth();
-                        });
-                    };
-
                     BENCHMARK_ADVANCED ("Direct2D source-to-dest (reused renderer)") (Catch::Benchmark::Chronometer meter)
                     {
                         const ScopedDirect2DBenchmarkSetting mode (true);
@@ -121,12 +108,6 @@ TEST_CASE ("Melatonin Blur Single Channel Benchmarks")
                             direct2DBlur.render (direct2DSrc, direct2DDst, (size_t) radius);
                             return direct2DDst.getWidth();
                         });
-                    };
-                   #else
-                    BENCHMARK ("Melatonin")
-                    {
-                        melatonin::blur::singleChannel (melatoninImage, radius);
-                        return melatoninImage.getWidth();
                     };
                    #endif
                 }
@@ -226,23 +207,10 @@ TEST_CASE ("Melatonin Blur Single Channel Fresh Mask Benchmarks")
                 };
 
                #if MELATONIN_BLUR_VIMAGE
-                BENCHMARK ("vImage box")
-                {
-                    restore (image, source);
-                    return melatonin::blur::vImageBoxSingleChannel (image, radius);
-                };
-
                 BENCHMARK ("vImage convolve")
                 {
                     restore (image, source);
                     melatonin::blur::vImageSingleChannel (image, radius);
-                    return image.getWidth();
-                };
-               #else
-                BENCHMARK ("CPU fallback")
-                {
-                    restore (image, source);
-                    melatonin::blur::cpuSingleChannel (image, radius);
                     return image.getWidth();
                 };
                #endif
