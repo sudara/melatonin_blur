@@ -2,13 +2,6 @@
 
 #include "../internal/transpose.h"
 #include "gin.h"
-#include "juce_audio_basics/juce_audio_basics.h" // JUCE_USE_ARM_NEON, JUCE_USE_SSE_INTRINSICS
-
-#if JUCE_USE_ARM_NEON
-    #include <arm_neon.h>
-#elif JUCE_USE_SSE_INTRINSICS
-    #include <emmintrin.h>
-#endif
 
 // Sum the padded pixels twice, then each blurred pixel is right + left - 2 * middle
 namespace melatonin::blur::prefixSum
@@ -22,66 +15,6 @@ namespace melatonin::blur::prefixSum
         uint32_t shift;
     };
 
-    static inline size_t paddedSize (size_t n, size_t radius)
-    {
-        return (n + 2 * radius + 2 + 3) & ~size_t (3);
-    }
-
-    // n must be a multiple of 4, see https://en.algorithmica.org/hpc/algorithms/prefix/
-    static inline void doublePrefix (uint32_t* a, size_t n)
-    {
-#if JUCE_USE_ARM_NEON
-        const auto zero = vdupq_n_u32 (0);
-        auto firstCarry = zero;
-        auto secondCarry = zero;
-
-        for (size_t i = 0; i < n; i += 4)
-        {
-            auto x = vld1q_u32 (a + i);
-            x = vaddq_u32 (x, vextq_u32 (zero, x, 3));
-            x = vaddq_u32 (x, vextq_u32 (zero, x, 2));
-            x = vaddq_u32 (x, firstCarry);
-            firstCarry = vdupq_n_u32 (vgetq_lane_u32 (x, 3));
-
-            x = vaddq_u32 (x, vextq_u32 (zero, x, 3));
-            x = vaddq_u32 (x, vextq_u32 (zero, x, 2));
-            x = vaddq_u32 (x, secondCarry);
-            secondCarry = vdupq_n_u32 (vgetq_lane_u32 (x, 3));
-
-            vst1q_u32 (a + i, x);
-        }
-#elif JUCE_USE_SSE_INTRINSICS
-        auto firstCarry = _mm_setzero_si128();
-        auto secondCarry = _mm_setzero_si128();
-
-        for (size_t i = 0; i < n; i += 4)
-        {
-            auto x = _mm_loadu_si128 ((const __m128i*) (const void*) (a + i));
-            x = _mm_add_epi32 (x, _mm_slli_si128 (x, 4));
-            x = _mm_add_epi32 (x, _mm_slli_si128 (x, 8));
-            x = _mm_add_epi32 (x, firstCarry);
-            firstCarry = _mm_shuffle_epi32 (x, _MM_SHUFFLE (3, 3, 3, 3));
-
-            x = _mm_add_epi32 (x, _mm_slli_si128 (x, 4));
-            x = _mm_add_epi32 (x, _mm_slli_si128 (x, 8));
-            x = _mm_add_epi32 (x, secondCarry);
-            secondCarry = _mm_shuffle_epi32 (x, _MM_SHUFFLE (3, 3, 3, 3));
-
-            _mm_storeu_si128 ((__m128i*) (void*) (a + i), x);
-        }
-#else
-        uint32_t first = 0;
-        uint32_t second = 0;
-
-        for (size_t i = 0; i < n; ++i)
-        {
-            first += a[i];
-            second += first;
-            a[i] = second;
-        }
-#endif
-    }
-
     template <typename Sum>
     static inline void resolve (const Sum* __restrict left, const Sum* __restrict middle, const Sum* __restrict right, uint8_t* __restrict dst, size_t n, Divisor divisor)
     {
@@ -90,34 +23,6 @@ namespace melatonin::blur::prefixSum
             const auto sum = (Sum) (right[i] + left[i] - 2 * middle[i]);
             dst[i] = (uint8_t) (((uint32_t) sum * divisor.multiplier) >> divisor.shift);
         }
-    }
-
-    // src and dst can be the same row. sums needs paddedSize (n, radius) elements.
-    static inline void blurRow (const uint8_t* src, uint8_t* dst, size_t n, size_t radius, uint32_t* __restrict sums, Divisor divisor)
-    {
-        const auto size = paddedSize (n, radius);
-
-        // two leading zeros, so each of the two sums starts one element late
-        auto* padded = sums + 2;
-        sums[0] = 0;
-        sums[1] = 0;
-        std::fill (padded, padded + radius, src[0]);
-        std::copy (src, src + n, padded + radius);
-        std::fill (padded + radius + n, padded + 2 * radius + n, src[n - 1]);
-        std::fill (padded + 2 * radius + n, sums + size, 0);
-
-        doublePrefix (sums, size);
-
-        resolve<uint32_t> (sums, sums + radius + 1, sums + 2 * radius + 2, dst, n, divisor);
-    }
-
-    static inline void rowPass (uint8_t* pixels, size_t w, size_t h, size_t stride, size_t radius)
-    {
-        const Divisor divisor (radius);
-        juce::HeapBlock<uint32_t> sums (paddedSize (w, radius));
-
-        for (size_t y = 0; y < h; ++y)
-            blurRow (pixels + y * stride, pixels + y * stride, w, radius, sums.get(), divisor);
     }
 
     template <typename Sum>
@@ -203,27 +108,5 @@ namespace melatonin::blur
 
         if (data.height > 1)
             prefixSum::columnPass (data.getLinePointer (0), (size_t) data.width, (size_t) data.height, (size_t) data.lineStride, radius);
-    }
-
-    [[maybe_unused]] static void prefixSumRowsAndColumnsSingleChannel (juce::Image& img, size_t radius)
-    {
-        radius = juce::jlimit ((size_t) 1, (size_t) 254, radius);
-        juce::Image::BitmapData data (img, juce::Image::BitmapData::readWrite);
-
-        prefixSum::rowPass (data.getLinePointer (0), (size_t) data.width, (size_t) data.height, (size_t) data.lineStride, radius);
-
-        if (data.height > 1)
-            prefixSum::columnPass (data.getLinePointer (0), (size_t) data.width, (size_t) data.height, (size_t) data.lineStride, radius);
-    }
-
-    [[maybe_unused]] static void prefixSumRowsSingleChannel (juce::Image& img, size_t radius)
-    {
-        radius = juce::jlimit ((size_t) 1, (size_t) 254, radius);
-        juce::Image::BitmapData data (img, juce::Image::BitmapData::readWrite);
-
-        prefixSum::rowPass (data.getLinePointer (0), (size_t) data.width, (size_t) data.height, (size_t) data.lineStride, radius);
-
-        if (data.height > 1)
-            prefixSum::transposedPass (data, radius, [] (auto... args) { prefixSum::rowPass (args...); });
     }
 }

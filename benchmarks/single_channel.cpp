@@ -25,8 +25,6 @@ TEST_CASE ("Melatonin Blur Single Channel Benchmarks")
                     auto naiveImage = createSource (dimension);
                     auto floatVectorImage = createSource (dimension);
                     auto prefixSumImage = createSource (dimension);
-                    auto prefixSumRowsAndColumnsImage = createSource (dimension);
-                    auto prefixSumRowsImage = createSource (dimension);
 
                    #if MELATONIN_BLUR_USE_DIRECT2D
                     auto cpuFallbackImage = createSource (dimension);
@@ -104,18 +102,6 @@ TEST_CASE ("Melatonin Blur Single Channel Benchmarks")
                         return prefixSumImage.getWidth();
                     };
 
-                    BENCHMARK ("Prefix sum (rows and columns)")
-                    {
-                        melatonin::blur::prefixSumRowsAndColumnsSingleChannel (prefixSumRowsAndColumnsImage, radius);
-                        return prefixSumRowsAndColumnsImage.getWidth();
-                    };
-
-                    BENCHMARK ("Prefix sum (rows)")
-                    {
-                        melatonin::blur::prefixSumRowsSingleChannel (prefixSumRowsImage, radius);
-                        return prefixSumRowsImage.getWidth();
-                    };
-
                    #if MELATONIN_BLUR_USE_DIRECT2D
                     BENCHMARK_ADVANCED ("Melatonin CPU fallback (D2D runtime OFF)") (Catch::Benchmark::Chronometer meter)
                     {
@@ -165,12 +151,6 @@ TEST_CASE ("Melatonin Blur Prefix Sum Passes")
                 const auto size = (size_t) dimension;
                 const auto stride = (size_t) data.lineStride;
                 auto* pixels = data.getLinePointer (0);
-
-                BENCHMARK ("rows")
-                {
-                    prefixSum::rowPass (pixels, size, size, stride, radius);
-                    return data.width;
-                };
 
                 BENCHMARK ("columns, uint32")
                 {
@@ -242,13 +222,6 @@ TEST_CASE ("Melatonin Blur Single Channel Fresh Mask Benchmarks")
                 {
                     restore (image, source);
                     melatonin::blur::prefixSumSingleChannel (image, radius);
-                    return image.getWidth();
-                };
-
-                BENCHMARK ("Rows+Cols")
-                {
-                    restore (image, source);
-                    melatonin::blur::prefixSumRowsAndColumnsSingleChannel (image, radius);
                     return image.getWidth();
                 };
 
