@@ -78,29 +78,57 @@ namespace melatonin::blur
         }
     #endif
 
-        template <typename Interleave>
-        static inline void interleaveRows (const Bytes* in, Bytes* out, size_t distance, Interleave&& interleave)
+        // Named locals, not arrays: MSVC keeps Bytes[16] arrays in memory, which made it 2x slower than clang
+        static inline void transpose16x16 (const uint8_t* src, size_t s, uint8_t* dst, size_t d)
         {
-            for (size_t group = 0; group < 16; group += 2 * distance)
-                for (size_t i = 0; i < distance; ++i)
-                    interleave (in[group + i], in[group + distance + i], out[group + 2 * i], out[group + 2 * i + 1]);
-        }
+            auto a0 = load (src), a1 = load (src + s), a2 = load (src + 2 * s), a3 = load (src + 3 * s);
+            auto a4 = load (src + 4 * s), a5 = load (src + 5 * s), a6 = load (src + 6 * s), a7 = load (src + 7 * s);
+            auto a8 = load (src + 8 * s), a9 = load (src + 9 * s), a10 = load (src + 10 * s), a11 = load (src + 11 * s);
+            auto a12 = load (src + 12 * s), a13 = load (src + 13 * s), a14 = load (src + 14 * s), a15 = load (src + 15 * s);
+            Bytes b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15;
 
-        static inline void transpose16x16 (const uint8_t* src, size_t srcStride, uint8_t* dst, size_t dstStride)
-        {
-            Bytes a[16];
-            Bytes b[16];
+            interleave8 (a0, a1, b0, b1);
+            interleave8 (a2, a3, b2, b3);
+            interleave8 (a4, a5, b4, b5);
+            interleave8 (a6, a7, b6, b7);
+            interleave8 (a8, a9, b8, b9);
+            interleave8 (a10, a11, b10, b11);
+            interleave8 (a12, a13, b12, b13);
+            interleave8 (a14, a15, b14, b15);
 
-            for (size_t i = 0; i < 16; ++i)
-                a[i] = load (src + i * srcStride);
+            interleave16 (b0, b2, a0, a1);
+            interleave16 (b1, b3, a2, a3);
+            interleave16 (b4, b6, a4, a5);
+            interleave16 (b5, b7, a6, a7);
+            interleave16 (b8, b10, a8, a9);
+            interleave16 (b9, b11, a10, a11);
+            interleave16 (b12, b14, a12, a13);
+            interleave16 (b13, b15, a14, a15);
 
-            interleaveRows (a, b, 1, interleave8);
-            interleaveRows (b, a, 2, interleave16);
-            interleaveRows (a, b, 4, interleave32);
-            interleaveRows (b, a, 8, interleave64);
+            interleave32 (a0, a4, b0, b1);
+            interleave32 (a1, a5, b2, b3);
+            interleave32 (a2, a6, b4, b5);
+            interleave32 (a3, a7, b6, b7);
+            interleave32 (a8, a12, b8, b9);
+            interleave32 (a9, a13, b10, b11);
+            interleave32 (a10, a14, b12, b13);
+            interleave32 (a11, a15, b14, b15);
 
-            for (size_t i = 0; i < 16; ++i)
-                store (dst + i * dstStride, a[i]);
+            auto storePair = [&] (Bytes x, Bytes y, size_t row) {
+                Bytes low, high;
+                interleave64 (x, y, low, high);
+                store (dst + row * d, low);
+                store (dst + (row + 1) * d, high);
+            };
+
+            storePair (b0, b8, 0);
+            storePair (b1, b9, 2);
+            storePair (b2, b10, 4);
+            storePair (b3, b11, 6);
+            storePair (b4, b12, 8);
+            storePair (b5, b13, 10);
+            storePair (b6, b14, 12);
+            storePair (b7, b15, 14);
         }
     }
 #endif
