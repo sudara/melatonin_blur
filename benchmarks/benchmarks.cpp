@@ -15,7 +15,6 @@
 #include "argb.cpp"
 #include "drop_shadow.cpp"
 #include "direct2d_windows.cpp"
-#include "transpose_variants.cpp"
 
 TEST_CASE ("Melatonin Blur Benchmarks Misc")
 {
