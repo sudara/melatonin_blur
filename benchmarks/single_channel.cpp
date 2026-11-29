@@ -202,7 +202,8 @@ TEST_CASE ("Melatonin Blur Single Channel Fresh Mask Benchmarks")
     auto restore = [] (juce::Image& image, const juce::Image& source) {
         const juce::Image::BitmapData from (source, juce::Image::BitmapData::readOnly);
         juce::Image::BitmapData to (image, juce::Image::BitmapData::writeOnly);
-        std::memcpy (to.getLinePointer (0), from.getLinePointer (0), (size_t) from.lineStride * (size_t) from.height);
+        for (int y = 0; y < from.height; ++y)
+            std::memcpy (to.getLinePointer (y), from.getLinePointer (y), (size_t) from.width);
     };
 
     for (auto dimension : { 10, 25, 50, 100, 200, 500, 1000 })

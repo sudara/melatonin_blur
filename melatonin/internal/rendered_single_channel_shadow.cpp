@@ -88,6 +88,10 @@ namespace melatonin::internal
 
     juce::Image& RenderedSingleChannelShadow::prepareImagesForRender (juce::Rectangle<int> bounds, [[maybe_unused]] bool useDirect2D)
     {
+        // ensureImage doesn't compare image types, so drop the image when the blur moves between the GPU and the CPU
+        if (blurredOnCpu == useDirect2D)
+            singleChannelRender = {};
+
         blurredOnCpu = ! useDirect2D;
         ensureImage (singleChannelRender, juce::Image::SingleChannel, bounds, shadowImageType (useDirect2D));
 

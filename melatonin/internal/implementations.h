@@ -86,7 +86,7 @@ namespace melatonin::internal
                                                      juce::Rectangle<int> bounds,
                                                      const juce::ImageType& type = juce::NativeImageType {})
     {
-        if (img.getFormat() == fmt && img.getBounds() == bounds && img.getPixelData()->createType()->getTypeID() == type.getTypeID())
+        if (img.getFormat() == fmt && img.getBounds() == bounds)
             return;
 
         img = juce::Image (fmt, bounds.getWidth(), bounds.getHeight(), true, type);
