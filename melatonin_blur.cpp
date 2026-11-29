@@ -20,4 +20,5 @@
     #include "tests/path_with_shadows.cpp"
     #include "tests/text_shadow.cpp"
     #include "tests/setters.cpp"
+    #include "tests/transpose.cpp"
 #endif
