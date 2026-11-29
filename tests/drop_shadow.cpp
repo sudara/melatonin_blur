@@ -524,7 +524,6 @@ TEST_CASE ("Melatonin Blur skips the interior of a shadow")
     const auto origin = GENERATE (10.0f, 10.3f);
     CAPTURE (scale, origin);
 
-    // The interior must exceed the clipping threshold even at 1x.
     const juce::Rectangle<float> area (origin, origin, 560.0f, 380.0f);
     juce::Path p;
     p.addRoundedRectangle (area, 6.0f);
@@ -581,12 +580,14 @@ TEST_CASE ("Melatonin Blur skips the interior of a shadow")
         REQUIRE (samePixels (drawOnWhite ([&] (juce::Graphics& g) { hollow.render (g, p); }), drawOnWhite ([&] (juce::Graphics& g) { whole.render (g, p); })));
     }
 
-    SECTION ("drop shadow: a small shape keeps its whole shadow, a clip with a hole would cost more than it saves")
+    SECTION ("drop shadow: a small shape loses its middle too, the caller decides what to exclude")
     {
         juce::Path button;
         button.addRoundedRectangle (origin, origin, 60.0f, 24.0f, 4.0f);
+        const auto centre = (juce::Point<float> (origin + 30.0f, origin + 12.0f) * scale).roundToInt();
 
-        REQUIRE (samePixels (drawOnWhite ([&] (juce::Graphics& g) { hollow.render (g, button); }), drawOnWhite ([&] (juce::Graphics& g) { whole.render (g, button); })));
+        REQUIRE (drawOnWhite ([&] (juce::Graphics& g) { hollow.render (g, button); }).getPixelAt (centre.x, centre.y) == juce::Colours::white);
+        REQUIRE (drawOnWhite ([&] (juce::Graphics& g) { whole.render (g, button); }).getPixelAt (centre.x, centre.y) != juce::Colours::white);
     }
 
     SECTION ("drop shadow: a stroked path keeps its whole shadow, it shows through the middle")

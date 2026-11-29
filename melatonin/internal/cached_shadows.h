@@ -83,7 +83,8 @@ namespace melatonin::internal
         CachedShadows& setColor (juce::Colour color, size_t index = 0);
         CachedShadows& setOpacity (double opacity, size_t index = 0);
 
-        /** Pass the corner radius of a filled rounded rectangle. Exclusion assumes source-over blending and an opaque fill over any drop shadow. Windows on JUCE 8 always draws the whole shadow. */
+        /** Pass the corner radius of a filled rounded rectangle. Exclusion assumes source-over blending and an opaque fill over any drop shadow. Windows on JUCE 8 always draws the whole shadow.
+            Only faster for big shapes: use it above about 25,000 device pixels, for example 160x160, or 80x80 on a Retina (2x) screen. */
         CachedShadows& excludeInterior (float inset, bool shouldExclude = true);
 
         // helps with testing and debugging cache

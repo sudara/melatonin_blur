@@ -337,12 +337,7 @@ namespace melatonin::internal
         // Inward rounding keeps the clip inside the covered area.
         const auto hole = juce::Rectangle<int>::leftTopRightBottom ((int) std::ceil (interior.getX()), (int) std::ceil (interior.getY()), (int) std::floor (interior.getRight()), (int) std::floor (interior.getBottom()));
 
-        if (hole.isEmpty())
-            return {};
-
-        // Setting up the clip can cost more than drawing a small interior.
-        const auto devicePixels = (float) hole.getWidth() * (float) hole.getHeight() * scale * scale;
-        return devicePixels >= 150000.0f ? hole : juce::Rectangle<int>();
+        return hole;
     }
 
     void CachedShadows::drawARGBComposite (juce::Graphics& g, float opacity)
