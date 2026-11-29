@@ -144,3 +144,38 @@ TEST_CASE ("Melatonin Blur Drop Shadow Benchmarks")
         }
     }
 }
+
+// One layer per shadow, the same cases as the Windows Direct2D comparison
+TEST_CASE ("Melatonin Blur Real Shadow Benchmarks", "[.]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+
+    struct Case { int w, h, radius; };
+    for (const auto& c : { Case { 10, 12, 2 }, Case { 24, 24, 4 }, Case { 32, 32, 8 }, Case { 50, 100, 16 }, Case { 120, 40, 8 }, Case { 100, 200, 10 }, Case { 100, 200, 5 }, Case { 200, 50, 6 }, Case { 300, 150, 20 }, Case { 300, 150, 15 }, Case { 400, 300, 12 }, Case { 600, 400, 24 } })
+    {
+        DYNAMIC_SECTION ("Image Size " << c.w << "x" << c.h << " with radius " << c.radius)
+        {
+            juce::Path path;
+            path.addRoundedRectangle (60.0f, 60.0f, (float) c.w, (float) c.h, 4.0f);
+
+            juce::Image target (juce::Image::ARGB, 720, 520, true);
+            juce::Graphics g (target);
+
+            melatonin::DropShadow uncached { { juce::Colours::black.withAlpha (0.5f), c.radius, { 0, 2 } } };
+            uncached.setBypassCache (true);
+            melatonin::DropShadow cached { { juce::Colours::black.withAlpha (0.5f), c.radius, { 0, 2 } } };
+
+            BENCHMARK ("uncached")
+            {
+                uncached.render (g, path);
+                return target.getWidth();
+            };
+
+            BENCHMARK ("cached")
+            {
+                cached.render (g, path);
+                return target.getWidth();
+            };
+        }
+    }
+}
