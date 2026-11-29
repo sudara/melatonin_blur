@@ -29,6 +29,8 @@
         #include "../implementations/direct2d.h"
     #endif
 
+    #include "../implementations/prefix_sum.h"
+
     #if defined(PAMPLEJUCE_IPP) || defined(JUCE_IPP_AVAILABLE)
         #define MELATONIN_BLUR_IPP 1
         #include "../implementations/ipp_vector.h" // single channel
@@ -81,14 +83,28 @@ namespace melatonin::internal
     // render and dominate tiny blurs.
     [[maybe_unused]] static inline void ensureImage (juce::Image& img,
                                                      juce::Image::PixelFormat fmt,
-                                                     juce::Rectangle<int> bounds)
+                                                     juce::Rectangle<int> bounds,
+                                                     const juce::ImageType& type = juce::NativeImageType {})
     {
-        if (img.getFormat() == fmt && img.getBounds() == bounds)
+        if (img.getFormat() == fmt && img.getBounds() == bounds && img.getPixelData()->createType()->getTypeID() == type.getTypeID())
             return;
 
-        img = juce::Image (fmt, bounds.getWidth(), bounds.getHeight(), true);
+        img = juce::Image (fmt, bounds.getWidth(), bounds.getHeight(), true, type);
        #if MELATONIN_BLUR_USE_DIRECT2D
         img.setBackupEnabled (false);
+       #endif
+    }
+
+    // JUCE 8's native Windows image lives on the GPU, so CPU-blurred shadows use software images to avoid readbacks
+    [[maybe_unused]] static inline const juce::ImageType& shadowImageType (bool onGpu)
+    {
+        static const juce::NativeImageType native;
+       #if JUCE_WINDOWS && JUCE_MAJOR_VERSION >= 8
+        static const juce::SoftwareImageType software;
+        return onGpu ? static_cast<const juce::ImageType&> (native) : software;
+       #else
+        juce::ignoreUnused (onGpu);
+        return native;
        #endif
     }
 
@@ -109,7 +125,9 @@ namespace melatonin::blur
 #if !MELATONIN_BLUR_VIMAGE
     [[maybe_unused]] static inline void cpuSingleChannel (juce::Image& img, size_t radius)
     {
-#if defined(MELATONIN_BLUR_IPP)
+#if JUCE_WINDOWS
+        prefixSumSingleChannel (img, radius);
+#elif defined(MELATONIN_BLUR_IPP)
         ippVectorSingleChannel (img, radius);
 #else
         melatonin::blur::juceFloatVectorSingleChannel (img, radius);

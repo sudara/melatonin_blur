@@ -52,7 +52,14 @@ namespace d2dBench
 
     using CpuBlur = void (*) (juce::Image&, size_t);
 
-    inline void ippOrFloatVector (juce::Image& img, size_t radius) { melatonin::blur::cpuSingleChannel (img, radius); }
+    inline void ippOrFloatVector (juce::Image& img, size_t radius)
+    {
+       #if defined(MELATONIN_BLUR_IPP)
+        melatonin::blur::ippVectorSingleChannel (img, radius);
+       #else
+        melatonin::blur::juceFloatVectorSingleChannel (img, radius);
+       #endif
+    }
     inline void prefixSum (juce::Image& img, size_t radius) { melatonin::blur::prefixSumSingleChannel (img, radius); }
 
     // A copy of the shipping single shadow pipeline with the blur and mask strategy swappable
@@ -279,6 +286,55 @@ TEST_CASE ("Melatonin Blur Direct2D Crossover", "[.]")
                 radius, dimension, d2d.total, d2d.cpu, natIpp.total, natPrefix.total, swIpp.total, swPrefix.total,
                 psMask.total, psCpuArgb.total, psCpuArgb.cpu, realOn.total, realOff.total, d2dShadow.failures > 0 ? "  (D2D render failed!)" : "");
         }
+    }
+}
+
+// Real DropShadows at UI sizes: Direct2D on (GPU blur) vs off (software mask, prefix sum, hand blended composite)
+TEST_CASE ("Melatonin Blur Direct2D vs Prefix Sum Shadows", "[.]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    using namespace d2dBench;
+
+    GpuFence fence;
+    juce::Image target (juce::Image::ARGB, 720, 520, true);
+    const auto frameOverhead = measureFrameOverhead (fence, target);
+    constexpr int perFrame = 10;
+
+    struct Case { int w, h, radius; };
+    const Case cases[] { { 10, 12, 2 }, { 24, 24, 4 }, { 32, 32, 8 }, { 50, 100, 16 }, { 120, 40, 8 }, { 100, 200, 10 },
+                         { 200, 50, 6 }, { 300, 150, 20 }, { 400, 300, 12 }, { 600, 400, 24 } };
+
+    std::printf ("\nAdapter: %s. Per shadow, median of 40 frames x %d, GPU waited on, empty frame (%.0f us) subtracted\n", fence.adapterName.toRawUTF8(), perFrame, frameOverhead);
+    std::printf ("D2D = Direct2D runtime on (below 16x16 shadow pixels it already uses the CPU path). PS = runtime off: software mask + prefix sum\n");
+    std::printf ("uncached = full re-render every draw. cached = draw only. fade = cached, opacity alternating 25%%/75%%\n\n");
+    std::printf ("     path  radius | uncached D2D  PS  (cpu D2D  PS) | cached D2D  PS | fade D2D  PS\n");
+
+    for (const auto& c : cases)
+    {
+        juce::Path path;
+        path.addRoundedRectangle (60.0f, 60.0f, (float) c.w, (float) c.h, 4.0f);
+
+        auto run = [&] (bool direct2D, bool bypassCache, bool fade) {
+            const ScopedDirect2DBenchmarkSetting mode (direct2D);
+            melatonin::DropShadow shadow { { juce::Colours::black.withAlpha (0.5f), c.radius, { 0, 2 } } };
+            shadow.setBypassCache (bypassCache);
+            bool high = false;
+            return measureFrames (fence, target, perFrame, frameOverhead, [&] (juce::Graphics& g) {
+                if (fade)
+                {
+                    high = ! high;
+                    shadow.setOpacity (high ? 0.75f : 0.25f);
+                }
+                shadow.render (g, path);
+            });
+        };
+
+        const auto uncachedD2D = run (true, true, false), uncachedPS = run (false, true, false);
+        const auto cachedD2D = run (true, false, false), cachedPS = run (false, false, false);
+        const auto fadeD2D = run (true, false, true), fadePS = run (false, false, true);
+
+        std::printf ("%4dx%-4d %6d | %12.1f %5.1f (%6.1f %5.1f) | %10.1f %5.1f | %8.1f %5.1f\n", c.w, c.h, c.radius,
+            uncachedD2D.total, uncachedPS.total, uncachedD2D.cpu, uncachedPS.cpu, cachedD2D.total, cachedPS.total, fadeD2D.total, fadePS.total);
     }
 }
 

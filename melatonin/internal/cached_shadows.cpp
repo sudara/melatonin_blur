@@ -255,9 +255,8 @@ namespace melatonin::internal
             shadow.render (lastOriginAgnosticPath, scale, stroked);
         }
 
-       #if MELATONIN_BLUR_BLEND_COMPOSITE
-        renderPathCoverage();
-       #endif
+        if (shadowsBlurredOnCpu())
+            renderPathCoverage();
 
         needsRecalculate = false;
         needsRecomposite = true;
@@ -399,9 +398,14 @@ namespace melatonin::internal
         const auto targetBounds = compositeBounds.withZeroOrigin();
         ensureImage (compositedARGB, juce::Image::ARGB, targetBounds);
 
-       #if MELATONIN_BLUR_BLEND_COMPOSITE
-        blendShadowsIntoComposite (compositeBounds);
-       #else
+        // Direct2D blurs stay on the GPU, so they composite there with a Graphics
+        if (shadowsBlurredOnCpu())
+        {
+            blendShadowsIntoComposite (compositeBounds);
+            needsRecomposite = false;
+            return;
+        }
+
         // we're already scaled up (if needed) so no .addTransform here
         juce::Graphics g2 (compositedARGB);
         forceClearTransparent (g2, targetBounds);
@@ -486,11 +490,14 @@ namespace melatonin::internal
             // using the shadow's image as a sort of mask
             g2.drawImageAt (shadow.getImage(), shadowOffsetFromComposite.getX(), shadowOffsetFromComposite.getY(), true);
         }
-       #endif
         needsRecomposite = false;
     }
 
-   #if MELATONIN_BLUR_BLEND_COMPOSITE
+    bool CachedShadows::shadowsBlurredOnCpu() const
+    {
+        return std::all_of (renderedSingleChannelShadows.begin(), renderedSingleChannelShadows.end(), [] (const auto& shadow) { return shadow.isBlurredOnCpu(); });
+    }
+
     // A lookup avoids premultiplying the same colour for each pixel in the layer.
     static std::array<juce::uint32, 256> pixelsByCoverage (juce::Colour colour)
     {
@@ -531,7 +538,7 @@ namespace melatonin::internal
             return;
         }
 
-        ensureImage (pathCoverage, juce::Image::SingleChannel, bounds.withZeroOrigin());
+        ensureImage (pathCoverage, juce::Image::SingleChannel, bounds.withZeroOrigin(), shadowImageType (false));
 
         juce::Graphics g (pathCoverage);
         forceClearTransparent (g, pathCoverage.getBounds());
@@ -610,5 +617,4 @@ namespace melatonin::internal
             }
         }
     }
-   #endif
 }

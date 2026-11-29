@@ -183,11 +183,11 @@ namespace melatonin::internal
         [[nodiscard]] bool isSingleDropShadow() const;
         [[nodiscard]] juce::Rectangle<int> interiorToSkip() const;
 
-       #if MELATONIN_BLUR_BLEND_COMPOSITE
+        [[nodiscard]] bool shadowsBlurredOnCpu() const;
+
         // Inner layers share the same antialiased edge even when their offsets change.
         juce::Image pathCoverage;
         void renderPathCoverage();
         void blendShadowsIntoComposite (juce::Rectangle<int> compositeBounds);
-       #endif
     };
 }

@@ -75,6 +75,9 @@ namespace melatonin
 
             [[nodiscard]] const juce::Image& getImage();
 
+            // The image is in main memory, so it can be read without a GPU readback
+            [[nodiscard]] bool isBlurredOnCpu() const { return blurredOnCpu; }
+
             [[nodiscard]] bool updateRadius (int radius);
             [[nodiscard]] bool updateSpread (int spread);
             [[nodiscard]] bool updateOffset (juce::Point<int> offset, float scale);
@@ -98,6 +101,7 @@ namespace melatonin
             juce::Image singleChannelMask;
            #endif
             juce::Image singleChannelRender;
+            bool blurredOnCpu = true;
             juce::Rectangle<int> scaledShadowBounds;
             juce::Rectangle<int> scaledPathBounds;
 

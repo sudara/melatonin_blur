@@ -88,7 +88,8 @@ namespace melatonin::internal
 
     juce::Image& RenderedSingleChannelShadow::prepareImagesForRender (juce::Rectangle<int> bounds, [[maybe_unused]] bool useDirect2D)
     {
-        ensureImage (singleChannelRender, juce::Image::SingleChannel, bounds);
+        blurredOnCpu = ! useDirect2D;
+        ensureImage (singleChannelRender, juce::Image::SingleChannel, bounds, shadowImageType (useDirect2D));
 
        #if MELATONIN_BLUR_USE_DIRECT2D
         if (useDirect2D)
