@@ -88,7 +88,12 @@ namespace melatonin::internal
 
     juce::Image& RenderedSingleChannelShadow::prepareImagesForRender (juce::Rectangle<int> bounds, [[maybe_unused]] bool useDirect2D)
     {
-        ensureImage (singleChannelRender, juce::Image::SingleChannel, bounds);
+        // ensureImage doesn't compare image types, so drop the image when the blur moves between the GPU and the CPU
+        if (blurredOnCpu == useDirect2D)
+            singleChannelRender = {};
+
+        blurredOnCpu = ! useDirect2D;
+        ensureImage (singleChannelRender, juce::Image::SingleChannel, bounds, shadowImageType (useDirect2D));
 
        #if MELATONIN_BLUR_USE_DIRECT2D
         if (useDirect2D)
@@ -116,12 +121,12 @@ namespace melatonin::internal
             juce::Image::BitmapData renderData (dst, juce::Image::BitmapData::writeOnly);
             renderData.convertFrom (maskData);
 
-            melatonin::blur::cpuSingleChannel (dst, (size_t) radius);
+            melatonin::blur::singleChannel (dst, (size_t) radius);
             return;
         }
 
         // useDirect2D == false: prepareImagesForRender rasterized straight into dst.
-        melatonin::blur::cpuSingleChannel (dst, (size_t) radius);
+        melatonin::blur::singleChannel (dst, (size_t) radius);
        #else
         // perform the blur with the fastest algorithm available
         melatonin::blur::singleChannel (dst, (size_t) radius);

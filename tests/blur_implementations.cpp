@@ -1,6 +1,7 @@
 // #include "../melatonin/implementations/dequeue.h"
 #include "../melatonin/implementations/float_vector_stack_blur.h"
 #include "../melatonin/implementations/gin.h"
+#include "../melatonin/implementations/prefix_sum.h"
 // #include "../melatonin/implementations/naive.h"
 // #include "../melatonin/implementations/naive_class.h"
 // #include "../melatonin/implementations/naive_with_martin_optimization.h"
@@ -29,7 +30,7 @@ inline auto singleColorBlurImplementation()
 {
     return GENERATE (
         std::make_pair ("gin", BlurFunction { [] (juce::Image& img, size_t radius) { melatonin::stackBlur::ginSingleChannel (img, (unsigned int) radius); } }),
-        // std::make_pair ("prefix sum naive", BlurFunction { [] (juce::Image& img, int radius) { melatonin::blur::prefixSumSingleChannel (img, radius); } }),
+        std::make_pair ("prefix sum", BlurFunction { [] (juce::Image& img, size_t radius) { melatonin::blur::prefixSumSingleChannel (img, radius); } }),
         // std::make_pair ("dequeue", BlurFunction { [] (juce::Image& img, int radius) { melatonin::stackBlur::dequeueSingleChannel (img, radius); } }),
         // std::make_pair ("circularBuffer", BlurFunction { [] (juce::Image& img, int radius) { melatonin::stackBlur::circularBufferSingleChannel (img, radius); } }),
         // std::make_pair ("martin optimization", BlurFunction { [] (juce::Image& img, int radius) { melatonin::stackBlur::martinOptimizationSingleChannel (img, radius); } }),
@@ -618,4 +619,94 @@ TEST_CASE ("Melatonin Blur")
             }
         }
     }
+}
+
+TEST_CASE ("Melatonin Blur keeps a solid single channel image solid past 256 rows and columns")
+{
+    const auto& [name, blur] = singleColorBlurImplementation();
+    CAPTURE (name);
+
+    juce::Image image (juce::Image::SingleChannel, 300, 300, true);
+    image.clear (image.getBounds(), juce::Colours::white);
+    blur (image, 3);
+
+    const juce::Image::BitmapData data (image, juce::Image::BitmapData::readOnly);
+    const auto topLeft = *data.getPixelPointer (0, 0);
+    int pixelsUnlikeTopLeft = 0;
+
+    for (int y = 0; y < data.height; ++y)
+        for (int x = 0; x < data.width; ++x)
+            pixelsUnlikeTopLeft += *data.getPixelPointer (x, y) != topLeft;
+
+    REQUIRE (pixelsUnlikeTopLeft == 0);
+    REQUIRE (topLeft > 250);
+}
+
+TEST_CASE ("Melatonin Blur prefix sum matches Gin on every pixel")
+{
+    using Dimensions = std::pair<int, int>;
+    const auto dimensions = GENERATE (Dimensions { 1, 1 }, Dimensions { 1, 40 }, Dimensions { 40, 1 }, Dimensions { 3, 2 }, Dimensions { 37, 91 }, Dimensions { 130, 23 }, Dimensions { 257, 300 }, Dimensions { 8192, 1 }, Dimensions { 1, 8192 });
+    const auto width = dimensions.first;
+    const auto height = dimensions.second;
+    const auto radius = GENERATE ((size_t) 1, (size_t) 2, (size_t) 5, (size_t) 15, (size_t) 16, (size_t) 48, (size_t) 254);
+    // all white gives the largest sums a radius can produce, and 8192 white pixels make the uint32 sums wrap
+    const auto allWhite = GENERATE (false, true);
+    CAPTURE (width, height, radius, allWhite);
+
+    juce::Image source (juce::Image::SingleChannel, width, height, true);
+    {
+        juce::Random random (width * 1000 + height);
+        const juce::Image::BitmapData data (source, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                *data.getPixelPointer (x, y) = allWhite ? (uint8_t) 255 : (uint8_t) random.nextInt (256);
+    }
+
+    auto expected = source.createCopy();
+    melatonin::stackBlur::ginSingleChannel (expected, (unsigned int) radius);
+
+    const auto mismatches = [&] (juce::Image& actual) {
+        const juce::Image::BitmapData a (actual, juce::Image::BitmapData::readOnly);
+        const juce::Image::BitmapData e (expected, juce::Image::BitmapData::readOnly);
+        int count = 0;
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                count += *a.getPixelPointer (x, y) != *e.getPixelPointer (x, y);
+        return count;
+    };
+
+    auto actual = source.createCopy();
+    melatonin::blur::prefixSumSingleChannel (actual, radius);
+    REQUIRE (mismatches (actual) == 0);
+}
+
+TEST_CASE ("Melatonin Blur prefix sum matches Gin at every radius")
+{
+    const int width = 40;
+    const int height = 30;
+    juce::Image source (juce::Image::SingleChannel, width, height, true);
+    {
+        juce::Random random (42);
+        const juce::Image::BitmapData data (source, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                *data.getPixelPointer (x, y) = (uint8_t) random.nextInt (256);
+    }
+
+    int mismatches = 0;
+    for (size_t radius = 1; radius <= 254; ++radius)
+    {
+        auto expected = source.createCopy();
+        auto actual = source.createCopy();
+        melatonin::stackBlur::ginSingleChannel (expected, (unsigned int) radius);
+        melatonin::blur::prefixSumSingleChannel (actual, radius);
+
+        const juce::Image::BitmapData e (expected, juce::Image::BitmapData::readOnly);
+        const juce::Image::BitmapData a (actual, juce::Image::BitmapData::readOnly);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                mismatches += *a.getPixelPointer (x, y) != *e.getPixelPointer (x, y);
+    }
+
+    REQUIRE (mismatches == 0);
 }

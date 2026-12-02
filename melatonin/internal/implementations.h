@@ -4,6 +4,7 @@
 
 // ARGB on Windows and macOS fallback when no vImage
 #include "../implementations/gin.h"
+#include "../implementations/prefix_sum.h"
 
 // These are *compile-time* flags for implementation choices
 // There are also runtime considerations
@@ -60,18 +61,6 @@ namespace melatonin::internal
 #endif
         return false;
     }
-
-    [[maybe_unused]] [[nodiscard]] static bool vImageSingleChannelAvailable()
-    {
-#if defined(JUCE_MAC)
-        if (__builtin_available (macOS 11.0, *))
-            return true;
-#elif defined(JUCE_IOS)
-        if (__builtin_available (iOS 14.0, *))
-            return true;
-#endif
-        return false;
-    }
 }
 
 namespace melatonin::internal
@@ -81,14 +70,28 @@ namespace melatonin::internal
     // render and dominate tiny blurs.
     [[maybe_unused]] static inline void ensureImage (juce::Image& img,
                                                      juce::Image::PixelFormat fmt,
-                                                     juce::Rectangle<int> bounds)
+                                                     juce::Rectangle<int> bounds,
+                                                     const juce::ImageType& type = juce::NativeImageType {})
     {
         if (img.getFormat() == fmt && img.getBounds() == bounds)
             return;
 
-        img = juce::Image (fmt, bounds.getWidth(), bounds.getHeight(), true);
+        img = juce::Image (fmt, bounds.getWidth(), bounds.getHeight(), true, type);
        #if MELATONIN_BLUR_USE_DIRECT2D
         img.setBackupEnabled (false);
+       #endif
+    }
+
+    // JUCE 8's native Windows image lives on the GPU, so CPU-blurred shadows use software images to avoid readbacks
+    [[maybe_unused]] static inline const juce::ImageType& shadowImageType (bool onGpu)
+    {
+        static const juce::NativeImageType native;
+       #if JUCE_WINDOWS && JUCE_MAJOR_VERSION >= 8
+        static const juce::SoftwareImageType software;
+        return onGpu ? static_cast<const juce::ImageType&> (native) : software;
+       #else
+        juce::ignoreUnused (onGpu);
+        return native;
        #endif
     }
 
@@ -106,29 +109,12 @@ namespace melatonin::internal
 // Don't use these directly, use melatonin::CachedBlur!
 namespace melatonin::blur
 {
-#if !MELATONIN_BLUR_VIMAGE
-    [[maybe_unused]] static inline void cpuSingleChannel (juce::Image& img, size_t radius)
-    {
-#if defined(MELATONIN_BLUR_IPP)
-        ippVectorSingleChannel (img, radius);
-#else
-        melatonin::blur::juceFloatVectorSingleChannel (img, radius);
-#endif
-    }
-#endif
-
     [[maybe_unused]] static inline void singleChannel (juce::Image& img, size_t radius)
     {
-#if MELATONIN_BLUR_VIMAGE
-        if (internal::vImageSingleChannelAvailable())
-            melatonin::blur::vImageSingleChannel (img, radius);
-        else
-            melatonin::stackBlur::ginSingleChannel (img, static_cast<unsigned int> (radius));
-#elif defined(MELATONIN_BLUR_IPP)
-        cpuSingleChannel (img, radius);
-#else
-        cpuSingleChannel (img, radius);
-#endif
+        if (radius < 1)
+            return;
+
+        prefixSumSingleChannel (img, radius);
     }
 
     [[maybe_unused]] static inline void argb ([[maybe_unused]] juce::Image& srcImage, juce::Image& dstImage, size_t radius)

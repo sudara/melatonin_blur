@@ -22,7 +22,7 @@ namespace melatonin::blur
    #if MELATONIN_BLUR_USE_DIRECT2D
     inline std::atomic<bool>& direct2DEnabledState()
     {
-        static std::atomic<bool> enabled { true };
+        static std::atomic<bool> enabled { false };
         return enabled;
     }
 

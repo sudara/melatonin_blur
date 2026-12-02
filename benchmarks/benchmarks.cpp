@@ -6,6 +6,7 @@
 #include "melatonin_blur/melatonin_blur.h"
 #include "../melatonin/implementations/naive.h"
 #include "../melatonin/implementations/float_vector_stack_blur.h"
+#include "../melatonin/implementations/prefix_sum.h"
 #include "../melatonin/internal/implementations.h"
 #include "benchmark_helpers.h"
 
@@ -13,6 +14,7 @@
 #include "single_channel.cpp"
 #include "argb.cpp"
 #include "drop_shadow.cpp"
+#include "direct2d_windows.cpp"
 
 TEST_CASE ("Melatonin Blur Benchmarks Misc")
 {
