@@ -442,3 +442,200 @@ TEST_CASE ("Melatonin Blur Shadow Scaling")
         }
     }
 }
+
+TEST_CASE ("Melatonin Blur Deferred Scale Changes")
+{
+    MELATONIN_BLUR_TEST_EACH_DIRECT2D_MODE();
+
+    juce::ScopedJuceInitialiser_GUI gui;
+
+    juce::Path p;
+    p.addRectangle (juce::Rectangle<float> (3, 3).translated (3, 3));
+
+    melatonin::DropShadow shadow = { { juce::Colours::black, 1 } };
+
+    const auto renderAt = [&shadow] (float scale, const juce::Path& path) {
+        juce::Image result (juce::Image::ARGB, 18, 18, true);
+        juce::Graphics g (result);
+        g.fillAll (juce::Colours::white);
+        g.addTransform (juce::AffineTransform::scale (scale));
+        shadow.render (g, path);
+        return result;
+    };
+
+    // The cached path width reveals whether the shadow was rebuilt.
+    const auto renderedWidth = [&shadow] { return shadow.lastOriginAgnosticPathScaled.getBounds().getWidth(); };
+
+    SECTION ("is off by default")
+    {
+        CHECK_FALSE (melatonin::blur::isDeferringScaleChanges());
+    }
+
+    SECTION ("without it, a scale change renders the shadow again")
+    {
+        renderAt (1.0f, p);
+        CHECK (renderedWidth() == Catch::Approx (3.0f));
+
+        renderAt (2.0f, p);
+        CHECK (renderedWidth() == Catch::Approx (6.0f));
+    }
+
+    SECTION ("with it, a scale change keeps the image")
+    {
+        renderAt (1.0f, p);
+        auto deferral = std::make_unique<melatonin::blur::ScopedScaleDeferral>();
+        const auto stretched = renderAt (2.0f, p);
+        CHECK (renderedWidth() == Catch::Approx (3.0f));
+
+        SECTION ("the context stretches the image to the new scale")
+        {
+            // At 2x scale, the 1px shadow covers two pixels before the square's left edge at x=6.
+            CHECK (stretched.getPixelAt (5, 9).getBrightness() < 1.0f);
+            CHECK (stretched.getPixelAt (4, 9).getBrightness() < 1.0f);
+            CHECK (stretched.getPixelAt (1, 9).getBrightness() == Catch::Approx (1.0f));
+        }
+
+        SECTION ("a new path renders at the scale of the image")
+        {
+            juce::Path wider;
+            wider.addRectangle (juce::Rectangle<float> (4, 3).translated (3, 3));
+            renderAt (2.0f, wider);
+            CHECK (renderedWidth() == Catch::Approx (4.0f));
+        }
+
+        SECTION ("the shadow renders at the new scale when it ends")
+        {
+            deferral.reset();
+            renderAt (2.0f, p);
+            CHECK (renderedWidth() == Catch::Approx (6.0f));
+        }
+    }
+
+    SECTION ("with it, a shadow that has no image renders at the real scale")
+    {
+        melatonin::blur::ScopedScaleDeferral deferral;
+        renderAt (2.0f, p);
+        CHECK (renderedWidth() == Catch::Approx (6.0f));
+    }
+
+    SECTION ("it stays on until every holder has ended")
+    {
+        {
+            melatonin::blur::ScopedScaleDeferral first;
+            {
+                melatonin::blur::ScopedScaleDeferral second;
+            }
+            CHECK (melatonin::blur::isDeferringScaleChanges());
+        }
+        CHECK_FALSE (melatonin::blur::isDeferringScaleChanges());
+    }
+}
+
+TEST_CASE ("Melatonin Blur Deferred Scale Repaints")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+
+    // Counting cache invalidations lets us check repaint requests without opening native windows.
+    struct RepaintCounter : juce::CachedComponentImage
+    {
+        explicit RepaintCounter (int& count) : repaints (count) {}
+        void paint (juce::Graphics&) override {}
+        bool invalidateAll() override { ++repaints; return false; }
+        bool invalidate (const juce::Rectangle<int>&) override { ++repaints; return false; }
+        void releaseResources() override {}
+        int& repaints;
+    };
+
+    const auto makeTarget = [] (int& repaints) {
+        auto target = std::make_unique<juce::Component>();
+        target->setSize (20, 20);
+        target->setVisible (true);
+        target->setCachedComponentImage (new RepaintCounter (repaints));
+        repaints = 0;
+        return target;
+    };
+    const auto dispatch = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (20); };
+
+    int firstRepaints = 0;
+    int secondRepaints = 0;
+    auto first = makeTarget (firstRepaints);
+    auto second = makeTarget (secondRepaints);
+
+    SECTION ("both windows repaint after the last holder releases")
+    {
+        auto firstResize = std::make_unique<melatonin::blur::ScopedScaleDeferral> (first.get());
+        auto secondResize = std::make_unique<melatonin::blur::ScopedScaleDeferral> (second.get());
+        firstResize.reset();
+        dispatch();
+        CHECK (firstRepaints == 0);
+        CHECK (secondRepaints == 0);
+
+        secondResize.reset();
+        CHECK (firstRepaints == 0);
+        CHECK (secondRepaints == 0);
+        dispatch();
+        CHECK (firstRepaints == 1);
+        CHECK (secondRepaints == 1);
+    }
+
+    SECTION ("a closed window is skipped")
+    {
+        auto firstResize = std::make_unique<melatonin::blur::ScopedScaleDeferral> (first.get());
+        auto secondResize = std::make_unique<melatonin::blur::ScopedScaleDeferral> (second.get());
+        firstResize.reset();
+
+        SECTION ("closed before the last holder releases")
+        {
+            first.reset();
+            secondResize.reset();
+        }
+        SECTION ("closed after the repaint is queued")
+        {
+            secondResize.reset();
+            first.reset();
+        }
+
+        dispatch();
+        CHECK (firstRepaints == 0);
+        CHECK (secondRepaints == 1);
+    }
+
+    SECTION ("another resize before dispatch keeps the earlier window waiting")
+    {
+        auto firstResize = std::make_unique<melatonin::blur::ScopedScaleDeferral> (first.get());
+        firstResize.reset();
+        auto secondResize = std::make_unique<melatonin::blur::ScopedScaleDeferral> (second.get());
+        dispatch();
+        CHECK (firstRepaints == 0);
+        CHECK (secondRepaints == 0);
+
+        secondResize.reset();
+        dispatch();
+        CHECK (firstRepaints == 1);
+        CHECK (secondRepaints == 1);
+    }
+
+    SECTION ("several holders for one window only request one repaint")
+    {
+        {
+            melatonin::blur::ScopedScaleDeferral firstResize (first.get());
+            melatonin::blur::ScopedScaleDeferral secondResize (first.get());
+        }
+        dispatch();
+        CHECK (firstRepaints == 1);
+    }
+
+    SECTION ("a holder without a target still delays the final repaint")
+    {
+        auto lastResize = std::make_unique<melatonin::blur::ScopedScaleDeferral>();
+        {
+            melatonin::blur::ScopedScaleDeferral firstResize (first.get());
+        }
+        dispatch();
+        CHECK (firstRepaints == 0);
+
+        lastResize.reset();
+        dispatch();
+        CHECK (firstRepaints == 1);
+    }
+}

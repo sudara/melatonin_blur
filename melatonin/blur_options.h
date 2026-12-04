@@ -1,6 +1,6 @@
 #pragma once
 
-#include "juce_graphics/juce_graphics.h"
+#include "juce_gui_basics/juce_gui_basics.h"
 
 // CMake (or user) opts in/out. Default on; the platform check below gates it.
 #ifndef MELATONIN_BLUR_USE_DIRECT2D
@@ -63,4 +63,57 @@ namespace melatonin::blur
         return 0;
     }
    #endif
+
+    inline std::atomic<int>& scaleDeferralCount()
+    {
+        static std::atomic<int> count { 0 };
+        return count;
+    }
+
+    // Each window holds one while resizing; we repaint all of them when the last one is released.
+    class ScopedScaleDeferral
+    {
+    public:
+        explicit ScopedScaleDeferral (juce::Component* repaintTarget = nullptr)
+        {
+            JUCE_ASSERT_MESSAGE_MANAGER_IS_LOCKED
+            if (repaintTarget != nullptr)
+                repaintTargets().addIfNotAlreadyThere (repaintTarget);
+
+            scaleDeferralCount().fetch_add (1, std::memory_order_relaxed);
+        }
+
+        ~ScopedScaleDeferral()
+        {
+            JUCE_ASSERT_MESSAGE_MANAGER_IS_LOCKED
+            if (scaleDeferralCount().fetch_sub (1, std::memory_order_relaxed) != 1 || repaintTargets().isEmpty())
+                return;
+
+            juce::MessageManager::callAsync ([] {
+                // A new resize may have started while this repaint was queued.
+                if (scaleDeferralCount().load (std::memory_order_relaxed) != 0)
+                    return;
+
+                auto targets = std::exchange (repaintTargets(), {});
+                for (auto& target : targets)
+                    if (target != nullptr)
+                        target->repaint();
+            });
+        }
+
+        ScopedScaleDeferral (const ScopedScaleDeferral&) = delete;
+        ScopedScaleDeferral& operator= (const ScopedScaleDeferral&) = delete;
+
+    private:
+        static juce::Array<juce::Component::SafePointer<juce::Component>>& repaintTargets()
+        {
+            static juce::Array<juce::Component::SafePointer<juce::Component>> targets;
+            return targets;
+        }
+    };
+
+    [[nodiscard]] inline bool isDeferringScaleChanges()
+    {
+        return scaleDeferralCount().load (std::memory_order_relaxed) > 0;
+    }
 }

@@ -211,12 +211,16 @@ namespace melatonin::internal
         if (!lowQuality)
             newScale = g.getInternalContext().getPhysicalPixelScaleFactor();
 
+        if (juce::approximatelyEqual (scale, newScale))
+            return;
+
+        // We need to render the shadow once before we can reuse it.
+        if (melatonin::blur::isDeferringScaleChanges() && compositedARGB.isValid())
+            return;
+
         // break cache if we're painting on a different monitor, etc
-        if (!juce::approximatelyEqual (scale, newScale))
-        {
-            needsRecalculate = true;
-            scale = newScale;
-        }
+        needsRecalculate = true;
+        scale = newScale;
     }
 
     void CachedShadows::updatePathIfNeeded (juce::Path& pathToBlur)
