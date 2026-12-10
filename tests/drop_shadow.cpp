@@ -663,25 +663,25 @@ TEST_CASE ("Melatonin Blur skips shadows with zero opacity")
 
     SECTION ("a scale and an offset that change while the shadow is hidden apply when it shows")
     {
-        juce::Path small;
-        small.addRectangle (10, 10, 20, 10);
+        juce::Path smallPath;
+        smallPath.addRectangle (10, 10, 20, 10);
 
         melatonin::DropShadow shadow = { { juce::Colours::black, 4 } };
-        shadow.render (g, small);
+        shadow.render (g, smallPath);
 
         shadow.setOpacity (0.0f);
         shadow.setOffset ({ 3, 2 });
-        shadow.render (g, small);
+        shadow.render (g, smallPath);
 
         shadow.setOpacity (1.0f);
         g.fillAll (juce::Colours::white);
         g.addTransform (juce::AffineTransform::scale (2.0f));
-        shadow.render (g, small);
+        shadow.render (g, smallPath);
 
         auto fresh = drawFresh ([&] (juce::Graphics& other) {
             other.addTransform (juce::AffineTransform::scale (2.0f));
             melatonin::DropShadow freshShadow = { { juce::Colours::black, 4, { 3, 2 } } };
-            freshShadow.render (other, small);
+            freshShadow.render (other, smallPath);
         });
         CHECK (imagesAreIdentical (result, fresh));
     }
