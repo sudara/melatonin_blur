@@ -181,6 +181,7 @@ namespace melatonin::internal
         // This is done at the main graphics context scale
         // The path is at 0,0 and the shadows are placed at their correct relative *integer* positions
         void compositeShadowsToARGB();
+        [[nodiscard]] bool hasVisibleShadow() const;
         [[nodiscard]] bool isSingleDropShadow() const;
         [[nodiscard]] juce::Rectangle<int> interiorToSkip() const;
 

@@ -49,7 +49,7 @@ namespace melatonin::internal
     {
         // on render, there might not be a shadow yet (we can add one later)
         // and the path might be empty (usually due to messy resize/paint logic)
-        if (renderedSingleChannelShadows.empty() || newPath.getBounds().isEmpty())
+        if (! hasVisibleShadow() || newPath.getBounds().isEmpty())
             return;
 
         pathIsFilled = true;
@@ -66,7 +66,7 @@ namespace melatonin::internal
 
     void CachedShadows::render (juce::Graphics& g, const juce::Path& newPath, const juce::PathStrokeType& newType, const bool lowQuality, const juce::AffineTransform& transform)
     {
-        if (renderedSingleChannelShadows.empty())
+        if (! hasVisibleShadow())
             return;
 
         stroked = true;
@@ -90,7 +90,7 @@ namespace melatonin::internal
 
     void CachedShadows::render (juce::Graphics& g, const juce::String& text, const juce::Rectangle<float>& area, juce::Justification justification)
     {
-        if (renderedSingleChannelShadows.empty())
+        if (! hasVisibleShadow())
             return;
 
         pathIsFilled = false;
@@ -176,6 +176,11 @@ namespace melatonin::internal
         jassert (inset >= 0.0f);
         interiorInset = shouldExclude ? inset : -1.0f;
         return *this;
+    }
+
+    bool CachedShadows::hasVisibleShadow() const
+    {
+        return std::any_of (renderedSingleChannelShadows.begin(), renderedSingleChannelShadows.end(), [] (const auto& shadow) { return ! shadow.parameters.color.isTransparent(); });
     }
 
     bool CachedShadows::isSingleDropShadow() const

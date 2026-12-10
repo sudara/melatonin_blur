@@ -397,6 +397,312 @@ TEST_CASE ("Melatonin Blur cached shadows clear reused targets")
     REQUIRE (imagesAreIdentical (reused, fresh) == true);
 }
 
+TEST_CASE ("Melatonin Blur skips shadows with zero opacity")
+{
+    MELATONIN_BLUR_TEST_EACH_DIRECT2D_MODE();
+
+    juce::ScopedJuceInitialiser_GUI juce;
+
+    struct CountingRenderer : juce::LowLevelGraphicsSoftwareRenderer
+    {
+        using LowLevelGraphicsSoftwareRenderer::LowLevelGraphicsSoftwareRenderer;
+
+        void drawImage (const juce::Image& image, const juce::AffineTransform& transform) override
+        {
+            ++imagesDrawn;
+            LowLevelGraphicsSoftwareRenderer::drawImage (image, transform);
+        }
+
+        int imagesDrawn = 0;
+    };
+
+    juce::Path p;
+    p.addRectangle (20, 20, 40, 20);
+
+    juce::Image result (juce::Image::ARGB, 100, 80, true);
+    CountingRenderer renderer (result);
+    juce::Graphics g (renderer);
+    g.fillAll (juce::Colours::white);
+
+    const auto clear = juce::Colours::black.withAlpha (0.0f);
+
+    auto drawFresh = [] (const std::function<void (juce::Graphics&)>& draw) {
+        juce::Image image (juce::Image::ARGB, 100, 80, true);
+        juce::LowLevelGraphicsSoftwareRenderer software (image);
+        juce::Graphics fresh (software);
+        fresh.fillAll (juce::Colours::white);
+        draw (fresh);
+        return image;
+    };
+
+    auto renderFresh = [&] (const juce::Path& path, juce::Colour color) {
+        return drawFresh ([&] (juce::Graphics& fresh) {
+            melatonin::DropShadow shadow = { { color, 4 } };
+            shadow.render (fresh, path);
+        });
+    };
+
+    SECTION ("a drop shadow blurs nothing and draws no image")
+    {
+        melatonin::DropShadow shadow = { { clear, 4 } };
+        shadow.render (g, p);
+        CHECK (shadow.willRecalculate());
+        CHECK (renderer.imagesDrawn == 0);
+    }
+
+    SECTION ("an inner shadow blurs nothing and draws no image")
+    {
+        melatonin::InnerShadow shadow = { { clear, 4 } };
+        shadow.render (g, p);
+        CHECK (shadow.willRecalculate());
+        CHECK (renderer.imagesDrawn == 0);
+    }
+
+    SECTION ("a stroked path blurs nothing and draws no image")
+    {
+        melatonin::DropShadow shadow = { { clear, 4 } };
+        shadow.render (g, p, juce::PathStrokeType (3.0f));
+        CHECK (shadow.willRecalculate());
+        CHECK (renderer.imagesDrawn == 0);
+    }
+
+    SECTION ("text blurs nothing and draws no image")
+    {
+        melatonin::DropShadow shadow = { { clear, 4 } };
+        g.setFont (g.getCurrentFont().withHeight (40.0f));
+        shadow.render (g, "O", result.getBounds(), juce::Justification::centred);
+        CHECK (shadow.willRecalculate());
+        CHECK (renderer.imagesDrawn == 0);
+    }
+
+    SECTION ("layers that are all clear blur nothing and draw no image")
+    {
+        melatonin::DropShadow shadow = { { clear, 4 }, { juce::Colours::red.withAlpha (0.0f), 2, { 1, 1 } } };
+        shadow.render (g, p);
+        CHECK (shadow.willRecalculate());
+        CHECK (renderer.imagesDrawn == 0);
+    }
+
+    SECTION ("one visible layer still draws")
+    {
+        melatonin::DropShadow shadow = { { clear, 4 }, { juce::Colours::black, 2 } };
+        shadow.render (g, p);
+        CHECK (renderer.imagesDrawn == 1);
+        CHECK (result.getPixelAt (40, 30) != juce::Colours::white);
+    }
+
+    SECTION ("a shadow that starts clear draws once setOpacity makes it visible")
+    {
+        melatonin::DropShadow shadow = { { clear, 4 } };
+        shadow.render (g, p);
+        REQUIRE (renderer.imagesDrawn == 0);
+
+        shadow.setOpacity (1.0f);
+        shadow.render (g, p);
+        CHECK (renderer.imagesDrawn == 1);
+
+        auto fresh = renderFresh (p, juce::Colours::black);
+        CHECK (imagesAreIdentical (result, fresh));
+    }
+
+    SECTION ("a shadow that starts clear draws once setColor makes it visible")
+    {
+        melatonin::DropShadow shadow = { { clear, 4 } };
+        shadow.render (g, p);
+        REQUIRE (renderer.imagesDrawn == 0);
+
+        shadow.setColor (juce::Colours::red);
+        shadow.render (g, p);
+        CHECK (renderer.imagesDrawn == 1);
+
+        auto fresh = renderFresh (p, juce::Colours::red);
+        CHECK (imagesAreIdentical (result, fresh));
+    }
+
+    SECTION ("a default shadow with opacity 0 draws once setOpacity makes it visible")
+    {
+        melatonin::DropShadow shadow;
+        shadow.setRadius (4).setOpacity (0.0f);
+        shadow.render (g, p);
+        REQUIRE (renderer.imagesDrawn == 0);
+
+        shadow.setOpacity (1.0f);
+        shadow.render (g, p);
+        CHECK (renderer.imagesDrawn == 1);
+
+        auto fresh = renderFresh (p, juce::Colours::black);
+        CHECK (imagesAreIdentical (result, fresh));
+    }
+
+    SECTION ("an inner shadow that starts clear draws once setOpacity makes it visible")
+    {
+        melatonin::InnerShadow shadow = { { clear, 4 } };
+        shadow.render (g, p);
+        REQUIRE (renderer.imagesDrawn == 0);
+
+        shadow.setOpacity (1.0f);
+        shadow.render (g, p);
+        CHECK (renderer.imagesDrawn == 1);
+        CHECK (result.getPixelAt (21, 30) != juce::Colours::white);
+    }
+
+    SECTION ("layers that start clear draw once setOpacity makes the second one visible")
+    {
+        melatonin::DropShadow shadow = { { clear, 4 }, { clear, 2 } };
+        shadow.render (g, p);
+        REQUIRE (renderer.imagesDrawn == 0);
+
+        shadow.setOpacity (1.0f, 1);
+        shadow.render (g, p);
+        CHECK (renderer.imagesDrawn == 1);
+        CHECK (result.getPixelAt (40, 30) != juce::Colours::white);
+    }
+
+    SECTION ("a shadow that setOpacity hides draws no image, and draws the same again when it shows")
+    {
+        melatonin::DropShadow shadow = { { juce::Colours::black, 4 } };
+        shadow.render (g, p);
+        auto visible = result.createCopy();
+        REQUIRE (renderer.imagesDrawn == 1);
+
+        shadow.setOpacity (0.0f);
+        g.fillAll (juce::Colours::white);
+        shadow.render (g, p);
+        CHECK (renderer.imagesDrawn == 1);
+        CHECK (isImageFilled (result, juce::Colours::white));
+
+        shadow.setOpacity (1.0f);
+        shadow.render (g, p);
+        CHECK (imagesAreIdentical (result, visible));
+    }
+
+    SECTION ("a path that changes while the shadow is hidden gets a new blur when it shows")
+    {
+        juce::Path ellipse;
+        ellipse.addEllipse (20, 20, 40, 20);
+
+        melatonin::DropShadow shadow = { { juce::Colours::black, 4 } };
+        shadow.render (g, p);
+
+        shadow.setOpacity (0.0f);
+        shadow.render (g, ellipse);
+
+        shadow.setOpacity (1.0f);
+        g.fillAll (juce::Colours::white);
+        shadow.render (g, ellipse);
+
+        auto fresh = renderFresh (ellipse, juce::Colours::black);
+        CHECK (imagesAreIdentical (result, fresh));
+    }
+
+    SECTION ("a stroke that changes while the shadow is hidden gets a new blur when it shows")
+    {
+        juce::Path ellipse;
+        ellipse.addEllipse (20, 20, 40, 20);
+        const juce::PathStrokeType stroke (3.0f);
+
+        melatonin::DropShadow shadow = { { juce::Colours::black, 4 } };
+        shadow.render (g, p, stroke);
+
+        shadow.setOpacity (0.0f);
+        shadow.render (g, ellipse, stroke);
+
+        shadow.setOpacity (1.0f);
+        g.fillAll (juce::Colours::white);
+        shadow.render (g, ellipse, stroke);
+
+        auto fresh = drawFresh ([&] (juce::Graphics& other) {
+            melatonin::DropShadow freshShadow = { { juce::Colours::black, 4 } };
+            freshShadow.render (other, ellipse, stroke);
+        });
+        CHECK (imagesAreIdentical (result, fresh));
+    }
+
+    SECTION ("text that changes while the shadow is hidden gets a new blur when it shows")
+    {
+        const auto area = result.getBounds();
+        g.setFont (g.getCurrentFont().withHeight (40.0f));
+
+        melatonin::DropShadow shadow = { { juce::Colours::black, 4 } };
+        shadow.render (g, "O", area, juce::Justification::centred);
+
+        shadow.setOpacity (0.0f);
+        shadow.render (g, "X", area, juce::Justification::centred);
+
+        shadow.setOpacity (1.0f);
+        g.fillAll (juce::Colours::white);
+        shadow.render (g, "X", area, juce::Justification::centred);
+
+        auto fresh = drawFresh ([&] (juce::Graphics& other) {
+            other.setFont (other.getCurrentFont().withHeight (40.0f));
+            melatonin::DropShadow freshShadow = { { juce::Colours::black, 4 } };
+            freshShadow.render (other, "X", area, juce::Justification::centred);
+        });
+        CHECK (imagesAreIdentical (result, fresh));
+    }
+
+    SECTION ("a radius that changes while the shadow is hidden gets a new blur when it shows")
+    {
+        melatonin::DropShadow shadow = { { juce::Colours::black, 4 } };
+        shadow.render (g, p);
+
+        shadow.setOpacity (0.0f);
+        shadow.setRadius (8);
+        shadow.render (g, p);
+
+        shadow.setOpacity (1.0f);
+        g.fillAll (juce::Colours::white);
+        shadow.render (g, p);
+
+        auto fresh = drawFresh ([&] (juce::Graphics& other) {
+            melatonin::DropShadow freshShadow = { { juce::Colours::black, 8 } };
+            freshShadow.render (other, p);
+        });
+        CHECK (imagesAreIdentical (result, fresh));
+    }
+
+    SECTION ("a scale and an offset that change while the shadow is hidden apply when it shows")
+    {
+        juce::Path small;
+        small.addRectangle (10, 10, 20, 10);
+
+        melatonin::DropShadow shadow = { { juce::Colours::black, 4 } };
+        shadow.render (g, small);
+
+        shadow.setOpacity (0.0f);
+        shadow.setOffset ({ 3, 2 });
+        shadow.render (g, small);
+
+        shadow.setOpacity (1.0f);
+        g.fillAll (juce::Colours::white);
+        g.addTransform (juce::AffineTransform::scale (2.0f));
+        shadow.render (g, small);
+
+        auto fresh = drawFresh ([&] (juce::Graphics& other) {
+            other.addTransform (juce::AffineTransform::scale (2.0f));
+            melatonin::DropShadow freshShadow = { { juce::Colours::black, 4, { 3, 2 } } };
+            freshShadow.render (other, small);
+        });
+        CHECK (imagesAreIdentical (result, fresh));
+    }
+
+    SECTION ("a fade through zero gives the same pixels as a new shadow at each step")
+    {
+        melatonin::DropShadow shadow = { { juce::Colours::black, 4 } };
+
+        for (const auto opacity : { 1.0f, 0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 0.25f, 0.0f, 1.0f })
+        {
+            shadow.setOpacity (opacity);
+            g.fillAll (juce::Colours::white);
+            shadow.render (g, p);
+
+            auto fresh = renderFresh (p, juce::Colours::black.withAlpha (opacity));
+            CAPTURE (opacity);
+            CHECK (maxPixelDifference (result, fresh) <= 1);
+        }
+    }
+}
+
 #if MELATONIN_BLUR_USE_DIRECT2D
 namespace
 {
